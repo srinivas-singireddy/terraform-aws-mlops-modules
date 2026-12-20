@@ -1,0 +1,78 @@
+name: checks
+
+# Static checks for the modules repo. Nothing here is ever applied, so no cloud
+# credentials are involved. Module READMEs must match terraform-docs output.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: 1.14.8
+  TFLINT_VERSION: 0.66.0
+  TFDOCS_VERSION: X.Y.Z
+
+jobs:
+  checks:
+    name: module checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+
+      - name: terraform validate (modules and examples)
+        run: |
+          for d in modules/*/ examples/*/; do
+            echo "::group::validate $d"
+            terraform -chdir="$d" init -backend=false -input=false >/dev/null
+            terraform -chdir="$d" validate
+            echo "::endgroup::"
+          done
+
+      - name: Install tflint and terraform-docs (pinned, checksum verified)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$HOME/.local/bin" /tmp/dl
+          cd /tmp/dl
+          gh release download "v${TFLINT_VERSION}" --repo terraform-linters/tflint \
+            --pattern tflint_linux_amd64.zip --pattern checksums.txt
+          sha256sum -c checksums.txt --ignore-missing
+          unzip -o tflint_linux_amd64.zip -d "$HOME/.local/bin"
+          gh release download "v${TFDOCS_VERSION}" --repo terraform-docs/terraform-docs \
+            --pattern "terraform-docs-v${TFDOCS_VERSION}-linux-amd64.tar.gz" \
+            --pattern "terraform-docs-v${TFDOCS_VERSION}.sha256sum"
+          sha256sum -c "terraform-docs-v${TFDOCS_VERSION}.sha256sum" --ignore-missing
+          tar -xzf "terraform-docs-v${TFDOCS_VERSION}-linux-amd64.tar.gz" terraform-docs
+          install terraform-docs "$HOME/.local/bin/terraform-docs"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: tflint
+        run: |
+          tflint --init --config "$PWD/.tflint.hcl"
+          tflint --recursive --config "$PWD/.tflint.hcl"
+
+      - name: Module READMEs match terraform-docs output
+        run: |
+          for d in modules/*/; do
+            terraform-docs markdown table --output-file README.md --output-mode inject "$d"
+          done
+          if ! git diff --exit-code -- 'modules/*/README.md'; then
+            echo "::error::A module README is out of date. Run terraform-docs locally and commit the result."
+            exit 1
+          fi
