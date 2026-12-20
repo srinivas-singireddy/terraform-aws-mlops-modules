@@ -17,7 +17,7 @@ concurrency:
 env:
   TF_VERSION: 1.14.8
   TFLINT_VERSION: 0.66.0
-  TFDOCS_VERSION: X.Y.Z
+  TFDOCS_VERSION: 0.25.1
 
 jobs:
   checks:
