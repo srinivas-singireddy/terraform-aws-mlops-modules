@@ -70,7 +70,7 @@ jobs:
       - name: Module READMEs match terraform-docs output
         run: |
           for d in modules/*/; do
-            terraform-docs markdown table --output-file README.md --output-mode inject "$d"
+            terraform-docs markdown table --lockfile=false --output-file README.md --output-mode inject "$d"
           done
           if ! git diff --exit-code -- 'modules/*/README.md'; then
             echo "::error::A module README is out of date. Run terraform-docs locally and commit the result."
